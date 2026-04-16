@@ -25,6 +25,7 @@ def app_label_completer(prefix, parsed_args, **kwargs):
         return get_app_labels(parsed_args.namespace)
     return []
 
+
 def namespace_completer(prefix, parsed_args, **kwargs):
     """Completer function for namespace arguments.
 

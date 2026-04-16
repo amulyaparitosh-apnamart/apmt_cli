@@ -34,6 +34,7 @@ def list_pods(namespace: str, app_label: Optional[str] = None):
         print(f"Error: Could not list pods in namespace={namespace}", file=sys.stderr)
         sys.exit(1)
 
+
 def exec_shell(namespace: str, app_label: str):
     """Executes an interactive shell in a Kubernetes pod.
 
@@ -55,18 +56,16 @@ def exec_shell(namespace: str, app_label: str):
     exec_command = ["kubectl", "exec", "-it", pod_name, "-n", namespace]
 
     try:
-        subprocess.run(
-            exec_command + ["--", "/bin/bash"],
-            check=True
-        )
+        subprocess.run(exec_command + ["--", "/bin/bash"], check=True)
     except subprocess.CalledProcessError as err:
         if err.returncode == 130:
             return
-        print(f"Error: Bash shell not found in pod {pod_name}, trying sh shell...", file=sys.stderr)
-        subprocess.run(
-            exec_command + ["--", "/bin/sh"],
-            check=True
+        print(
+            f"Error: Bash shell not found in pod {pod_name}, trying sh shell...",
+            file=sys.stderr,
         )
+        subprocess.run(exec_command + ["--", "/bin/sh"], check=True)
+
 
 def stream_server_logs(namespace: str, app_label: str):
     """Streams logs from a Kubernetes pod in real-time.
@@ -85,12 +84,11 @@ def stream_server_logs(namespace: str, app_label: str):
     pod_name = get_pod_name_from_app_label(namespace, app_label)
 
     try:
-        subprocess.run([
-            "kubectl", "logs", "-f", pod_name, "-n", namespace
-        ], check=True)
+        subprocess.run(["kubectl", "logs", "-f", pod_name, "-n", namespace], check=True)
     except subprocess.CalledProcessError:
         print(f"Error: Could not list pods in namespace={namespace}", file=sys.stderr)
         sys.exit(1)
+
 
 def django_command(namespace: str, app_label: str, django_command: Iterable[str]):
     """Executes a Django management command inside a Kubernetes pod.
@@ -116,13 +114,24 @@ def django_command(namespace: str, app_label: str, django_command: Iterable[str]
     django_shell_command = f"python manage.py {' '.join(django_command)}"
 
     try:
-        subprocess.run([
-            "kubectl", "exec", "-it", pod_name, "-n", namespace,
-            "--", "/bin/bash",
-            "-c", django_shell_command
-        ], check=True)
+        subprocess.run(
+            [
+                "kubectl",
+                "exec",
+                "-it",
+                pod_name,
+                "-n",
+                namespace,
+                "--",
+                "/bin/bash",
+                "-c",
+                django_shell_command,
+            ],
+            check=True,
+        )
     except subprocess.CalledProcessError:
         sys.exit(1)
+
 
 def stream_app_logs(namespace: str, app_label: str, log_file_path: str):
     """Streams logs from a specific file within a Kubernetes pod.
@@ -144,10 +153,20 @@ def stream_app_logs(namespace: str, app_label: str, log_file_path: str):
     pod_name = get_pod_name_from_app_label(namespace, app_label)
 
     try:
-        subprocess.run([
-            "kubectl", "exec", "-it", pod_name, "-n", namespace,
-            "--", "/bin/bash",
-            "-c", f"tail -f {log_file_path}"
-        ], check=True)
+        subprocess.run(
+            [
+                "kubectl",
+                "exec",
+                "-it",
+                pod_name,
+                "-n",
+                namespace,
+                "--",
+                "/bin/bash",
+                "-c",
+                f"tail -f {log_file_path}",
+            ],
+            check=True,
+        )
     except subprocess.CalledProcessError:
         sys.exit(1)

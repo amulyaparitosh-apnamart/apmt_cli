@@ -19,12 +19,16 @@ def get_all_namespaces() -> list[str]:
         list[str]: A list of all namespace names.
     """
     command = [
-        "kubectl", "get", "namespaces",
-        "-o", "jsonpath='{.items[*].metadata.name}'"]
+        "kubectl",
+        "get",
+        "namespaces",
+        "-o",
+        "jsonpath='{.items[*].metadata.name}'",
+    ]
     try:
         raw_namespaces = subprocess.check_output(command, text=True).strip()
         if not raw_namespaces:
-            raise subprocess.CalledProcessError(1, 'kubectl')
+            raise subprocess.CalledProcessError(1, "kubectl")
         # Remove single quotes and split by spaces
         namespaces = raw_namespaces.strip("'").split()
         return namespaces
@@ -64,17 +68,18 @@ def get_pods_metadata(namespace: str, app_label: Optional[str] = None) -> dict:
     try:
         raw_pods_metadata = subprocess.check_output(command, text=True).strip()
         if not raw_pods_metadata:
-            raise subprocess.CalledProcessError(1, 'kubectl')
+            raise subprocess.CalledProcessError(1, "kubectl")
         metadata = json.loads(raw_pods_metadata.strip("'"))
         if not metadata:
-            raise subprocess.CalledProcessError(1, 'kubectl')
+            raise subprocess.CalledProcessError(1, "kubectl")
         return metadata
     except subprocess.CalledProcessError:
         error_text = f"Error: Could not find pod in namespace={namespace}"
         if app_label:
-            error_text += f" with app-label={pod_label}"                                            # type: ignore
+            error_text += f" with app-label={pod_label}"  # type: ignore
         print(error_text, file=sys.stderr)
         sys.exit(1)
+
 
 def get_pod_name_from_app_label(namespace: str, app_label: str) -> str:
     """Gets the name of the first pod matching a given app label in a namespace.
@@ -91,13 +96,14 @@ def get_pod_name_from_app_label(namespace: str, app_label: str) -> str:
     """
     pods_metadata = get_pods_metadata(namespace, app_label)
     if pods_metadata:
-        return pods_metadata[0]['metadata']['name']
+        return pods_metadata[0]["metadata"]["name"]
     else:
         print(
             f"Error: No pods found in namespace={namespace} with app-label={app_label}",
             file=sys.stderr,
         )
         sys.exit(1)
+
 
 def get_app_labels(namespace: str) -> list[str]:
     """Retrieves unique application base labels from pods in a given namespace.
@@ -117,7 +123,7 @@ def get_app_labels(namespace: str) -> list[str]:
     pods = get_pods_metadata(namespace)
     labels = set()
     for pod in pods:
-        app_label = pod.get('metadata', {}).get('labels', {}).get('app')
+        app_label = pod.get("metadata", {}).get("labels", {}).get("app")
         if app_label:
             # Extract the app part from the label (before first '-')
             app_label_base = app_label.split(namespace)[0][:-1]
