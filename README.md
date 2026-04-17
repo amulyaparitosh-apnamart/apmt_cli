@@ -12,9 +12,10 @@ A Python CLI tool to interact with Kubernetes pods for ApnaMart microservices.
 
 ```bash
 apmt -h
+apmt kube -h
 
-apmt shell <app_name> <namespace>
-apmt app_logs <app_name> <namespace>
+apmt kube shell <namespace> <app_label>
+apmt kube app_logs <namespace> <app_label>
 ```
 
 ## Installation
