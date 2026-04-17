@@ -4,7 +4,7 @@ import sys
 
 import argcomplete
 
-from . import kube
+from . import kube, project
 
 
 def make_parser():
@@ -13,9 +13,7 @@ def make_parser():
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     kube.register(subparsers)
-    # Future groups register here, e.g.:
-    #   from . import git
-    #   git.register(subparsers)
+    project.register(subparsers)
 
     argcomplete.autocomplete(parser)
     return parser
