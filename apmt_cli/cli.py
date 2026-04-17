@@ -4,7 +4,7 @@ import sys
 
 import argcomplete
 
-from . import kube, project
+from . import db, kube, project
 
 
 def make_parser():
@@ -12,6 +12,7 @@ def make_parser():
     parser = argparse.ArgumentParser(description="apmt CLI utility.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    db.register(subparsers)
     kube.register(subparsers)
     project.register(subparsers)
 
