@@ -10,7 +10,7 @@ def list_pods(namespace: str, app_label: Optional[str] = None):
 
     This function executes the `kubectl get pods` command to retrieve a list of pods.
     If an `app_label` is provided, it constructs a specific label selector in the
-    format `app=<app_label>-<namespace>-<namespace>` to filter the results.
+    format `app=<app_label>-<namespace>` to filter the results.
 
     The output of the command is printed directly to standard output. If the
     `kubectl` command fails (e.g., namespace not found, kubectl not installed),
@@ -21,7 +21,7 @@ def list_pods(namespace: str, app_label: Optional[str] = None):
         namespace (str): The Kubernetes namespace from which to list the pods.
         app_label (Optional[str]): The base name of the application label used for
             filtering. If provided, pods are filtered by the label
-            `app=<app_label>-<namespace>-<namespace>`. Defaults to None.
+            `app=<app_label>-<namespace>`. Defaults to None.
     """
     try:
         command = ["kubectl", "get", "pods", "-n", namespace]

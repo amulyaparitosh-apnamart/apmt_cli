@@ -42,7 +42,7 @@ def get_pods_metadata(namespace: str, app_label: Optional[str] = None) -> dict:
 
     This function executes a `kubectl get pods` command to fetch metadata.
     It can optionally filter pods by an application label, which is constructed
-    as `app=<app_label>-<namespace>-<namespace>`.
+    as `app=<app_label>-<namespace>`.
 
     If the `kubectl` command fails or if no pods are found, it prints an error
     to stderr and exits the program with a status code of 1.
