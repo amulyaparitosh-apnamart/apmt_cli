@@ -1,7 +1,12 @@
+from __future__ import annotations
+
 import json
 import subprocess
 import sys
+from datetime import datetime, timezone
 from typing import Optional
+
+import questionary
 
 
 def get_all_namespaces() -> list[str]:
@@ -81,28 +86,115 @@ def get_pods_metadata(namespace: str, app_label: Optional[str] = None) -> dict:
         sys.exit(1)
 
 
+def _format_age(creation_timestamp: str) -> str:
+    """Formats a Kubernetes creation timestamp into a human-readable age string."""
+    created = datetime.fromisoformat(creation_timestamp.replace("Z", "+00:00"))
+    delta = datetime.now(timezone.utc) - created
+    total_seconds = int(delta.total_seconds())
+
+    if total_seconds < 60:
+        return f"{total_seconds}s"
+    minutes = total_seconds // 60
+    if minutes < 60:
+        return f"{minutes}m"
+    hours = minutes // 60
+    if hours < 24:
+        remaining_m = minutes % 60
+        return f"{hours}h{remaining_m}m" if remaining_m else f"{hours}h"
+    days = hours // 24
+    remaining_h = hours % 24
+    return f"{days}d{remaining_h}h" if remaining_h else f"{days}d"
+
+
+def _get_pod_display_info(pod: dict) -> dict:
+    """Extracts display info (name, ready, status, restarts, age) from pod metadata."""
+    name = pod["metadata"]["name"]
+    container_statuses = pod.get("status", {}).get("containerStatuses", [])
+    total = len(container_statuses)
+    ready = sum(1 for c in container_statuses if c.get("ready", False))
+    restarts = sum(c.get("restartCount", 0) for c in container_statuses)
+    status = pod.get("status", {}).get("phase", "Unknown")
+
+    # Check for more specific status from container waiting reasons
+    for cs in container_statuses:
+        waiting = cs.get("state", {}).get("waiting")
+        if waiting and waiting.get("reason"):
+            status = waiting["reason"]
+            break
+        terminated = cs.get("state", {}).get("terminated")
+        if terminated and terminated.get("reason"):
+            status = terminated["reason"]
+            break
+
+    age = _format_age(pod["metadata"]["creationTimestamp"])
+    return {
+        "name": name,
+        "ready": f"{ready}/{total}",
+        "status": status,
+        "restarts": str(restarts),
+        "age": age,
+    }
+
+
 def get_pod_name_from_app_label(namespace: str, app_label: str) -> str:
-    """Gets the name of the first pod matching a given app label in a namespace.
+    """Gets the name of a pod matching a given app label in a namespace.
+
+    If multiple pods match, presents an interactive selection prompt showing
+    each pod's READY, STATUS, RESTARTS, and AGE.
 
     Args:
         namespace: The Kubernetes namespace to search within.
         app_label: The value of the 'app' label to filter pods by.
 
     Returns:
-        The name of the first pod found matching the criteria.
+        The name of the selected (or only) pod.
 
     Exits:
         The program will exit with a status code of 1 if no pods are found.
     """
     pods_metadata = get_pods_metadata(namespace, app_label)
-    if pods_metadata:
-        return pods_metadata[0]["metadata"]["name"]
-    else:
+    if not pods_metadata:
         print(
             f"Error: No pods found in namespace={namespace} with app-label={app_label}",
             file=sys.stderr,
         )
         sys.exit(1)
+
+    if len(pods_metadata) == 1:
+        return pods_metadata[0]["metadata"]["name"]
+
+    # Multiple pods — show interactive selection
+    pods_info = [_get_pod_display_info(pod) for pod in pods_metadata]
+
+    # Calculate column widths for aligned display
+    col_widths = {
+        "name": max(len(p["name"]) for p in pods_info),
+        "ready": max(len(p["ready"]) for p in pods_info),
+        "status": max(len(p["status"]) for p in pods_info),
+        "restarts": max(len("RESTARTS"), max(len(p["restarts"]) for p in pods_info)),
+        "age": max(len(p["age"]) for p in pods_info),
+    }
+
+    choices = []
+    for info in pods_info:
+        label = (
+            f"{info['name']:<{col_widths['name']}}  "
+            f"READY: {info['ready']:<{col_widths['ready']}}  "
+            f"STATUS: {info['status']:<{col_widths['status']}}  "
+            f"RESTARTS: {info['restarts']:<{col_widths['restarts']}}  "
+            f"AGE: {info['age']}"
+        )
+        choices.append(questionary.Choice(title=label, value=info["name"]))
+
+    selected = questionary.select(
+        f"Multiple pods found for {app_label} in {namespace}. Select one:",
+        choices=choices,
+    ).ask()
+
+    if selected is None:
+        sys.exit(130)
+
+    return selected
 
 
 def get_app_labels(namespace: str) -> list[str]:
