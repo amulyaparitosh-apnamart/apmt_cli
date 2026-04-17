@@ -12,8 +12,8 @@ from .completion import app_label_completer, namespace_completer
 
 def register(subparsers) -> None:
     """Attach the `kube` subparser (and its subcommands) to the root parser."""
-    kube = subparsers.add_parser("kube", help="Kubernetes pod operations")
-    kube_sub = kube.add_subparsers(dest="kube_command", required=True)
+    kube_parser = subparsers.add_parser("kube", help="Kubernetes pod operations")
+    kube_sub = kube_parser.add_subparsers(dest="kube_command", required=True)
 
     # Parent parser holding the common (namespace, app_label) positional args.
     pod_parent = argparse.ArgumentParser(add_help=False)
