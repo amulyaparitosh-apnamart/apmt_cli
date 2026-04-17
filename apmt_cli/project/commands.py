@@ -16,7 +16,10 @@ from .utils import (
     create_worktree,
     discover_repos,
     get_worktree_status,
+    preflight_add_repo,
     preflight_create,
+    preflight_destroy,
+    preflight_remove_repo,
     pull_main,
     remove_worktree,
     repo_path,
@@ -250,3 +253,164 @@ def create_project(args) -> None:
     print(f"\nProject '{name}' created at {project_dir}")
     print(f"  Repos: {', '.join(selected)}")
     print(f"  Branch: f/{name}")
+
+
+def add_repo(args) -> None:
+    """Interactive repo addition to an existing project."""
+    project_root = require_project_root()
+    manifest = read_manifest(project_root)
+    project_name = manifest["name"]
+
+    # Show repos not already in this project
+    all_repos = discover_repos()
+    existing = set(manifest["repos"])
+    available = [r for r in all_repos if r not in existing]
+
+    if not available:
+        print("All available repositories are already in this project.")
+        return
+
+    selected = questionary.checkbox(
+        "Select repositories to add:",
+        choices=available,
+    ).ask()
+
+    if selected is None:  # user cancelled
+        return
+
+    if not selected:
+        print("No repositories selected.")
+        return
+
+    # Pre-flight
+    errors = preflight_add_repo(project_root, project_name, selected)
+    if errors:
+        _print_preflight_errors(errors)
+        sys.exit(1)
+
+    # Execute
+    succeeded = []
+    for repo_name in selected:
+        try:
+            print(f"  [{repo_name}] Pulling main...")
+            pull_main(repo_name)
+            print(f"  [{repo_name}] Creating worktree...")
+            create_worktree(repo_name, project_root / repo_name, project_name)
+            succeeded.append(repo_name)
+        except subprocess.CalledProcessError as e:
+            print(f"\nError: Git operation failed for '{repo_name}': {e}", file=sys.stderr)
+            print(f"  Skipping {repo_name}. Continuing with remaining repos.", file=sys.stderr)
+
+    # Update manifest with only successful additions
+    if succeeded:
+        manifest["repos"] = sorted(set(manifest["repos"]) | set(succeeded))
+        write_manifest(project_root, manifest)
+        print(f"\nAdded: {', '.join(succeeded)}")
+
+    failed = [r for r in selected if r not in succeeded]
+    if failed:
+        print(f"Failed: {', '.join(failed)}", file=sys.stderr)
+        print("Check the errors above and retry for failed repos.", file=sys.stderr)
+
+
+def remove_repo(args) -> None:
+    """Interactive repo removal from an existing project."""
+    project_root = require_project_root()
+    manifest = read_manifest(project_root)
+
+    if not manifest["repos"]:
+        print("No repositories in this project.")
+        return
+
+    selected = questionary.checkbox(
+        "Select repositories to remove:",
+        choices=manifest["repos"],
+    ).ask()
+
+    if selected is None:  # user cancelled
+        return
+
+    if not selected:
+        print("No repositories selected.")
+        return
+
+    # Pre-flight: check for uncommitted changes
+    warnings = preflight_remove_repo(project_root, selected)
+    if warnings:
+        print("\nWarning: The following repos have uncommitted changes:\n", file=sys.stderr)
+        for repo_name, message in warnings:
+            print(f"  [{repo_name}] {message}", file=sys.stderr)
+        proceed = questionary.confirm(
+            "\nProceed anyway?",
+            default=False,
+        ).ask()
+        if not proceed:
+            print("Aborted.")
+            return
+
+    # Execute
+    succeeded = []
+    for repo_name in selected:
+        wt_path = project_root / repo_name
+        try:
+            if wt_path.is_dir():
+                remove_worktree(repo_name, wt_path)
+            succeeded.append(repo_name)
+            print(f"  Removed: {repo_name}")
+        except subprocess.CalledProcessError as e:
+            print(f"\nError: Could not remove worktree for '{repo_name}': {e}", file=sys.stderr)
+
+    # Update manifest
+    if succeeded:
+        manifest["repos"] = sorted(set(manifest["repos"]) - set(succeeded))
+        write_manifest(project_root, manifest)
+
+    failed = [r for r in selected if r not in succeeded]
+    if failed:
+        print(f"\nFailed to remove: {', '.join(failed)}", file=sys.stderr)
+
+
+def destroy_project(args) -> None:
+    """Destroy a project: remove all worktrees and delete the project folder."""
+    project_root = require_project_root()
+    manifest = read_manifest(project_root)
+    project_name = manifest["name"]
+
+    # Confirmation
+    confirm = questionary.confirm(
+        f"Destroy project '{project_name}'? This removes all worktrees and deletes the folder.",
+        default=False,
+    ).ask()
+
+    if not confirm:
+        print("Aborted.")
+        return
+
+    # Pre-flight: check for dirty worktrees
+    warnings = preflight_destroy(project_root, manifest["repos"])
+    if warnings:
+        print("\nWarning: The following repos have uncommitted changes:\n", file=sys.stderr)
+        for repo_name, message in warnings:
+            print(f"  [{repo_name}] {message}", file=sys.stderr)
+        proceed = questionary.confirm(
+            "\nProceed anyway? There are uncommitted changes.",
+            default=False,
+        ).ask()
+        if not proceed:
+            print("Aborted.")
+            return
+
+    # Remove worktrees
+    for repo_name in manifest["repos"]:
+        wt_path = project_root / repo_name
+        if wt_path.is_dir():
+            try:
+                remove_worktree(repo_name, wt_path)
+                print(f"  Removed worktree: {repo_name}")
+            except subprocess.CalledProcessError as e:
+                print(f"  Warning: Could not remove worktree for {repo_name}: {e}", file=sys.stderr)
+                print(f"  Manual cleanup: git -C {repo_path(repo_name)} worktree remove {wt_path}", file=sys.stderr)
+
+    # Delete project folder
+    shutil.rmtree(project_root)
+    print(f"\nProject '{project_name}' destroyed.")
