@@ -1,13 +1,26 @@
+import shutil
 import subprocess
 import sys
+
+import questionary
 
 from .manifest import (
     PROJECTS_DIR,
     MANIFEST_FILENAME,
+    create_manifest,
     read_manifest,
     require_project_root,
+    write_manifest,
 )
-from .utils import get_worktree_status
+from .utils import (
+    create_worktree,
+    discover_repos,
+    get_worktree_status,
+    preflight_create,
+    pull_main,
+    remove_worktree,
+    repo_path,
+)
 
 
 def list_projects(args) -> None:
@@ -86,3 +99,154 @@ def open_project(args) -> None:
     except subprocess.CalledProcessError:
         print(f"Error: Failed to open project in '{editor}'.", file=sys.stderr)
         sys.exit(1)
+
+
+CLAUDE_MD_TEMPLATE = """\
+# Project: {project_name}
+
+## Purpose
+<!-- One-line description of what this feature/initiative is about -->
+
+## Repos
+{repos_section}
+
+## Key Files
+<!-- List the important files to look at across repos -->
+
+## Design Decisions
+<!-- Record architectural choices and why -->
+
+## Notes
+<!-- Anything else relevant -->
+"""
+
+
+def _validate_project_name(name: str) -> bool | str:
+    """Validate project name: lowercase, alphanumeric + hyphens only."""
+    if not name:
+        return "Project name cannot be empty"
+    if name != name.lower():
+        return "Project name must be lowercase"
+    if not all(c.isalnum() or c == "-" for c in name):
+        return "Project name can only contain letters, numbers, and hyphens"
+    if name.startswith("-") or name.endswith("-"):
+        return "Project name cannot start or end with a hyphen"
+    return True
+
+
+def _print_preflight_errors(errors: list[tuple[str, str]]) -> None:
+    """Print pre-flight errors in a readable format."""
+    print("\nPre-flight checks failed:\n", file=sys.stderr)
+    for repo_name, message in errors:
+        if repo_name:
+            print(f"  [{repo_name}] {message}", file=sys.stderr)
+        else:
+            print(f"  {message}", file=sys.stderr)
+    print(file=sys.stderr)
+
+
+def _scaffold_project(project_dir, project_name: str, repo_names: list[str]) -> None:
+    """Create scaffold folders and files in the project directory."""
+    for folder in ("scripts", "rough", "devdocs"):
+        (project_dir / folder).mkdir(exist_ok=True)
+
+    (project_dir / "TODO.md").touch()
+
+    repos_section = "\n".join(f"- `{name}` —" for name in sorted(repo_names))
+    claude_content = CLAUDE_MD_TEMPLATE.format(
+        project_name=project_name,
+        repos_section=repos_section,
+    )
+    (project_dir / "claude.md").write_text(claude_content)
+
+
+def _rollback_create(project_dir, project_name: str, completed_repos: list[str]) -> None:
+    """Clean up a partially created project."""
+    print("\nRolling back...", file=sys.stderr)
+    for name in completed_repos:
+        wt_path = project_dir / name
+        if wt_path.is_dir():
+            try:
+                remove_worktree(name, wt_path)
+                print(f"  Removed worktree: {name}", file=sys.stderr)
+            except subprocess.CalledProcessError:
+                print(f"  Warning: Could not remove worktree for {name}. Manual cleanup needed: git -C {repo_path(name)} worktree remove {wt_path}", file=sys.stderr)
+    if project_dir.is_dir():
+        shutil.rmtree(project_dir)
+        print(f"  Deleted project directory: {project_dir}", file=sys.stderr)
+    print("Rollback complete.", file=sys.stderr)
+
+
+def create_project(args) -> None:
+    """Interactive project creation: prompt for name, select repos, validate, scaffold."""
+    # 1. Prompt for project name
+    name = questionary.text(
+        "Project name:",
+        validate=_validate_project_name,
+    ).ask()
+
+    if name is None:  # user cancelled (Ctrl+C)
+        return
+
+    # 2. Select repos
+    available_repos = discover_repos()
+    if not available_repos:
+        print("Error: No git repositories found in repos directory.", file=sys.stderr)
+        sys.exit(1)
+
+    selected = questionary.checkbox(
+        "Select repositories:",
+        choices=available_repos,
+    ).ask()
+
+    if selected is None:  # user cancelled
+        return
+
+    if not selected:
+        print("Error: No repositories selected.", file=sys.stderr)
+        sys.exit(1)
+
+    project_dir = PROJECTS_DIR / name
+
+    # 3. Pre-flight checks
+    errors = preflight_create(project_dir, name, selected)
+    if errors:
+        _print_preflight_errors(errors)
+        sys.exit(1)
+
+    # 4. Create project directory
+    project_dir.mkdir(parents=True)
+
+    # 5. Pull main + create worktrees
+    completed_repos = []
+    try:
+        for repo_name in selected:
+            print(f"  [{repo_name}] Pulling main...")
+            pull_main(repo_name)
+            print(f"  [{repo_name}] Creating worktree...")
+            create_worktree(repo_name, project_dir / repo_name, name)
+            completed_repos.append(repo_name)
+    except subprocess.CalledProcessError as e:
+        print(f"\nError: Git operation failed for '{repo_name}'.", file=sys.stderr)
+        print(f"  {e}", file=sys.stderr)
+        cleanup = questionary.confirm(
+            "Pre-flight passed but creation failed partway. Clean up the incomplete project?",
+            default=True,
+        ).ask()
+        if cleanup:
+            _rollback_create(project_dir, name, completed_repos)
+        else:
+            print(f"\nProject left in partial state at: {project_dir}", file=sys.stderr)
+            print("Manual cleanup may be needed.", file=sys.stderr)
+        sys.exit(1)
+
+    # 6. Scaffold
+    _scaffold_project(project_dir, name, selected)
+
+    # 7. Write manifest
+    manifest = create_manifest(name, selected)
+    write_manifest(project_dir, manifest)
+
+    print(f"\nProject '{name}' created at {project_dir}")
+    print(f"  Repos: {', '.join(selected)}")
+    print(f"  Branch: f/{name}")
