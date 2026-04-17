@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-`apmt-cli` is a small Python CLI that wraps `kubectl` to make working with ApnaMart microservice pods (shell, logs, Django management commands, pod listing) ergonomic. It is a thin convenience layer — all real work is delegated to `kubectl` via `subprocess`.
+`apmt-cli` is a Python CLI for ApnaMart development workflows. Currently has two command groups: `kube` (kubectl wrapper for pod operations) and `project` (feature workspace management using git worktrees).
 
 ## Install / Run
 
@@ -13,19 +13,23 @@ pip install -e .          # editable install while developing
 apmt -h                   # entry point (defined in pyproject.toml → apmt_cli.cli:run)
 ```
 
-There is no test suite, linter config, or CI in this repo. Runtime deps: `argcomplete` only. Targets Python 3.8+.
+There is no test suite, linter config, or CI in this repo. Runtime deps: `argcomplete`, `questionary`. Targets Python 3.8+.
 
 Shell tab completion is powered by `argcomplete` and requires activation (e.g. `eval "$(register-python-argcomplete apmt)"`) — the `# PYTHON_ARGCOMPLETE_OK` marker at the top of `cli.py` must be preserved.
 
 ## Architecture
 
-Four modules, each with a narrow responsibility — keep changes scoped to the right layer:
+Two command groups (`kube/`, `project/`), each a self-contained subpackage. Keep changes scoped to the right layer:
 
-- `apmt_cli/cli.py` — Group-agnostic root entry point. Builds the root parser, calls each group's `register(subparsers)`, and handles `KeyboardInterrupt`. Contains zero group-specific imports beyond `from . import kube`.
+- `apmt_cli/cli.py` — Group-agnostic root entry point. Builds the root parser, calls each group's `register(subparsers)`, and handles `KeyboardInterrupt`. Contains zero group-specific imports beyond `from . import kube` and `from . import project`.
 - `apmt_cli/kube/parser.py` — Exposes `register(subparsers)` that attaches the `kube` subparser and its five subcommands (`shell`, `server_logs`, `app_logs`, `pods`, `dj`). Uses a shared `pod_parent` parent parser for the common `(namespace, app_label)` positional args. Each subcommand's `set_defaults(func=...)` dispatches to a handler in `commands.py`.
 - `apmt_cli/kube/commands.py` — User-facing command handlers (moved from top level). Each function builds a `kubectl` argv and runs it via `subprocess`. On `CalledProcessError` they print to stderr and `sys.exit(1)`; `exec_shell` treats exit code 130 as clean Ctrl+C and falls back from `/bin/bash` to `/bin/sh`.
 - `apmt_cli/kube/utils.py` — kubectl query helpers: `get_all_namespaces`, `get_pods_metadata`, `get_pod_name_from_app_label`, `get_app_labels`. All kubectl query invocations flow through here.
 - `apmt_cli/kube/completion.py` — argcomplete callbacks that delegate to the utils helpers. `app_label_completer` depends on `parsed_args.namespace` being set first.
+- `apmt_cli/project/parser.py` — Exposes `register(subparsers)` that attaches the `project` subparser and its eight subcommands (`create`, `list`, `status`, `info`, `add-repo`, `remove-repo`, `destroy`, `open`). No argcomplete completers — all inputs are interactive (questionary) or filesystem-derived.
+- `apmt_cli/project/commands.py` — Command handlers. Read-only: `list_projects`, `project_status`, `project_info`, `open_project`. Mutating: `create_project`, `add_repo`, `remove_repo`, `destroy_project`. Mutating commands run pre-flight validation before any git operations.
+- `apmt_cli/project/utils.py` — Git helpers: repo discovery, pre-flight checks (`preflight_create`, `preflight_add_repo`, `preflight_remove_repo`, `preflight_destroy`), and worktree operations (`pull_main`, `create_worktree`, `remove_worktree`, `get_worktree_status`).
+- `apmt_cli/project/manifest.py` — Constants (`REPOS_DIR`, `PROJECTS_DIR`), manifest read/write, and project detection (`find_project_root` walks up from cwd looking for `.apmt-project.json`).
 
 ### The pod-label convention (important)
 
