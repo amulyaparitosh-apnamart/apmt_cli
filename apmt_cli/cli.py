@@ -4,7 +4,7 @@ import sys
 
 import argcomplete
 
-from . import db, kube, project
+from . import db, kube, project, proxy
 
 
 def make_parser():
@@ -15,6 +15,7 @@ def make_parser():
     db.register(subparsers)
     kube.register(subparsers)
     project.register(subparsers)
+    proxy.register(subparsers)
 
     argcomplete.autocomplete(parser)
     return parser
