@@ -30,6 +30,8 @@ Two command groups (`kube/`, `project/`), each a self-contained subpackage. Keep
 - `apmt_cli/project/commands.py` — Command handlers. Read-only: `list_projects`, `project_status`, `project_info`, `open_project`. Mutating: `create_project`, `add_repo`, `remove_repo`, `destroy_project`. Mutating commands run pre-flight validation before any git operations.
 - `apmt_cli/project/utils.py` — Git helpers: repo discovery, pre-flight checks (`preflight_create`, `preflight_add_repo`, `preflight_remove_repo`, `preflight_destroy`), and worktree operations (`pull_main`, `create_worktree`, `remove_worktree`, `get_worktree_status`).
 - `apmt_cli/project/manifest.py` — Constants (`REPOS_DIR`, `PROJECTS_DIR`), manifest read/write, and project detection (`find_project_root` walks up from cwd looking for `.apmt-project.json`).
+- `apmt_cli/proxy/parser.py` — Exposes `register(subparsers)` that attaches the `proxy` subparser and its four subcommands (`run`, `start`, `stop`, `reset`). `run`, `start`, and `stop` accept a `--port` flag (default 8080). Each subcommand's `set_defaults(func=...)` dispatches to a handler in `commands.py`.
+- `apmt_cli/proxy/commands.py` — Command handlers for Android proxy workflows. `run_proxy` sets up ADB reverse + proxy, launches `mitmweb`, and auto-cleans up via `try/finally`. `start_proxy` and `stop_proxy` handle manual setup/teardown. `reset_proxy` clears just the device HTTP proxy. All ADB/mitmweb invocations use `subprocess.run` with `check=True`; errors print to stderr and `sys.exit(1)`.
 
 ### The pod-label convention (important)
 
