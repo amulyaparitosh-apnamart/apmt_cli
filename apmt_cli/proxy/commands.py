@@ -50,7 +50,7 @@ def run_proxy(args) -> None:
 
     try:
         _set_proxy(port)
-    except subprocess.CalledProcessError:
+    except (FileNotFoundError, subprocess.CalledProcessError):
         print("Error: Failed to set device proxy.", file=sys.stderr)
         sys.exit(1)
 
@@ -86,7 +86,7 @@ def start_proxy(args) -> None:
 
     try:
         _set_proxy(port)
-    except subprocess.CalledProcessError:
+    except (FileNotFoundError, subprocess.CalledProcessError):
         print("Error: Failed to set device proxy.", file=sys.stderr)
         sys.exit(1)
 
@@ -105,7 +105,7 @@ def stop_proxy(args) -> None:
 
     try:
         _remove_reverse(port)
-    except subprocess.CalledProcessError:
+    except (FileNotFoundError, subprocess.CalledProcessError):
         print("Error: Failed to remove ADB reverse.", file=sys.stderr)
         sys.exit(1)
 
